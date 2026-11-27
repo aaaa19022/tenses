@@ -646,7 +646,7 @@ body.b11m #xLs{display:block}
 <div id="plM"><div id="plS"><div class="prC" id="plC"></div></div></div><div id="plT"><div id="plTS"><div class="prC plW" id="plTC"></div></div></div><div class="pdg" id="plO"></div><div class="pdg" id="plN"></div>
 <div id="bn"><button id="bnExam">امتحان</button><button id="bnHome" class="cur">خانه</button></div>
 <div id="aiM"><div class="aiH"><span class="aiT">AI</span><span class="aiS" id="aiSen"></span><button class="aiI" id="aiGear" type="button" aria-label="settings">⚙</button><button class="aiI" id="aiX" type="button" aria-label="close">✕</button></div>
-<div class="aiK" id="aiK"><p>برای اتصال به هوش مصنوعی، کلید API را وارد کن. فقط روی همین دستگاه ذخیره می‌شود.</p><input id="aiKey" type="password" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false"><div class="aiKb"><button id="aiKs" type="button">ذخیره</button><button class="d" id="aiKd" type="button">حذف کلید</button></div></div>
+<div class="aiK" id="aiK"><p>اتصال آزمایشی رایگان Kilo فعال است؛ برای مدل رایگان کلید API لازم نیست. اگر اتصال از فایل محلی خطا داد، باید نسخه را روی HTTPS میزبانی کنیم.</p><input id="aiKey" type="password" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false"><div class="aiKb"><button id="aiKs" type="button">ذخیره</button><button class="d" id="aiKd" type="button">حذف کلید</button></div></div>
 <div id="aiB"></div>
 <div class="aiF"><textarea id="aiIn" rows="1" dir="auto" placeholder="درباره این جمله بپرس…"></textarea><button id="aiSend" type="button" aria-label="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>
 <p class="note" id="vnote"></p>
@@ -13793,7 +13793,7 @@ $("xPlan").onclick=()=>{plBuild();$("plM").classList.add("on");$("plS").scrollTo
 (function(){
 "use strict";
 /* ---- Settings: if you have your own server (proxy), put its address in "proxy" and no key is needed on the phone ---- */
-const CFG={url:"https://api.anthropic.com/v1/messages",proxy:"",model:"claude-sonnet-5-5",maxTokens:2000};
+const CFG={url:"https://ai-gateway.kilo.ai/api/v1/chat/completions",proxy:"",model:"z-ai/glm-5:free",maxTokens:3000};
 const g=id=>document.getElementById(id);
 
 /* ---------- 1) push the whole exam page down so the last row touches the bottom edge ---------- */
@@ -13820,7 +13820,7 @@ const DEFAULT_Q="جمله را کلمه‌به‌کلمه و با انواع م�
 
 const getKey=()=>{try{return localStorage.getItem("aiKey")||""}catch(e){return ""}};
 const setKey=v=>{try{v?localStorage.setItem("aiKey",v):localStorage.removeItem("aiKey")}catch(e){}};
-const needKey=()=>!CFG.proxy&&!getKey();
+const needKey=()=>false;
 
 function curSentence(){
   const en=(g("xEn").textContent||"").replace(/\s+/g," ").trim();
@@ -13869,56 +13869,43 @@ function sysPrompt(){
 
 function errMsg(e){
   const s=String(e&&e.message||e);
-  if(/401|authentication|invalid x-api-key/i.test(s))return "کلید API نامعتبر است. از ⚙ کلید را دوباره وارد کن.";
-  if(/429|rate/i.test(s))return "تعداد درخواست‌ها زیاد است. کمی بعد دوباره امتحان کن.";
-  if(/Failed to fetch|NetworkError|network|Load failed/i.test(s))return "اتصال اینترنت برقرار نیست یا سرور در دسترس نیست.";
-  return "خطا: "+s.slice(0,200);
+  if(/Failed to fetch|NetworkError|network|Load failed|CORS/i.test(s))return "مرورگر نتوانست درخواست را به API بفرستد. اگر فایل را با آدرس content:// باز کرده‌ای، احتمالاً محدودیت امنیتی فایل محلی (CORS) است؛ باید برنامه از یک آدرس HTTPS مثل GitHub Pages باز شود. جزئیات: "+s.slice(0,180);
+  if(/401|unauthorized/i.test(s))return "سرویس درخواست ناشناس را نپذیرفت یا مدل رایگان نیاز به احراز هویت پیدا کرده است. جزئیات: "+s.slice(0,160);
+  if(/403|forbidden/i.test(s))return "سرویس درخواست را به دلیل دسترسی یا محدودیت مدل رد کرد. جزئیات: "+s.slice(0,160);
+  if(/404|model.*not found/i.test(s))return "شناسه مدل در سرویس پیدا نشد. جزئیات: "+s.slice(0,160);
+  if(/429|rate|quota/i.test(s))return "سهمیه درخواست رایگان فعلاً تمام شده؛ کمی بعد دوباره امتحان کن. جزئیات: "+s.slice(0,140);
+  if(/402/i.test(s))return "این درخواست رایگان محسوب نشده یا سرویس پرداخت می‌خواهد. درخواست دیگری نفرست تا هزینه‌ای ایجاد نشود. جزئیات: "+s.slice(0,140);
+  return "خطای سرویس: "+s.slice(0,240);
 }
 
 async function ask(q){
   if(busy)return;
-  if(needKey()){KP.classList.add("on");KI.focus();return}
   hist.push({role:"user",content:q});
   addMsg("aiu",inl(q));
   const bub=addMsg("aia",'<span class="ld">در حال نوشتن…</span>');
   busy=true;SEND.disabled=true;
   ctrl=new AbortController();
-  let acc="";
-  const paint=()=>{bub.innerHTML=render(acc);scrollDown()};
   try{
-    const headers={"content-type":"application/json"};
-    if(!CFG.proxy){headers["x-api-key"]=getKey();headers["anthropic-version"]="2023-06-01";headers["anthropic-dangerous-direct-browser-access"]="true"}
-    const r=await fetch(CFG.proxy||CFG.url,{method:"POST",headers,signal:ctrl.signal,
-      body:JSON.stringify({model:CFG.model,max_tokens:CFG.maxTokens,stream:true,system:sysPrompt(),messages:hist})});
-    if(!r.ok){let t="";try{t=await r.text()}catch(e){}throw new Error(r.status+" "+t)}
-    const onLine=line=>{
-      if(line.indexOf("data:")!==0)return;
-      const d=line.slice(5).trim();if(!d||d==="[DONE]")return;
-      let j;try{j=JSON.parse(d)}catch(e){return}
-      if(j.type==="content_block_delta"&&j.delta&&j.delta.type==="text_delta"){acc+=j.delta.text;paint()}
-      else if(j.type==="error")throw new Error((j.error&&j.error.message)||"error");
-    };
-    if(r.body&&r.body.getReader){
-      const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
-      for(;;){
-        const {done,value}=await rd.read();if(done)break;
-        buf+=dec.decode(value,{stream:true});
-        let i;while((i=buf.indexOf("\n"))>=0){onLine(buf.slice(0,i).replace(/\r$/,""));buf=buf.slice(i+1)}
-      }
-      if(buf)onLine(buf);
-    }else{(await r.text()).split("\n").forEach(l=>onLine(l.replace(/\r$/,"")));}
-    if(!acc.trim())throw new Error("پاسخی دریافت نشد.");
+    const messages=[{role:"system",content:sysPrompt()},...hist.map(m=>({role:m.role,content:m.content}))];
+    const r=await fetch(CFG.url,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      signal:ctrl.signal,
+      body:JSON.stringify({model:CFG.model,messages,max_tokens:CFG.maxTokens,temperature:0.35,stream:false})
+    });
+    const raw=await r.text();
+    let data={};try{data=JSON.parse(raw)}catch(e){}
+    if(!r.ok){const msg=data&&data.error&&data.error.message?data.error.message:raw;throw new Error(r.status+" "+String(msg).slice(0,500));}
+    const acc=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content||"").trim();
+    if(!acc)throw new Error("پاسخ خالی از سرور دریافت شد. پاسخ خام: "+raw.slice(0,300));
+    bub.innerHTML=render(acc);
     hist.push({role:"assistant",content:acc});
+    scrollDown();
   }catch(e){
-    if(e&&e.name==="AbortError"){bub.remove()}
-    else{
-      hist.pop();
-      bub.className="aim aia er";bub.innerHTML=esc(errMsg(e));
-      if(/401|API/i.test(String(e&&e.message)))KP.classList.add("on");
-    }
+    if(e&&e.name==="AbortError"){bub.remove();hist.pop()}
+    else{hist.pop();bub.className="aim aia er";bub.innerHTML=esc(errMsg(e));}
   }finally{busy=false;SEND.disabled=false;ctrl=null}
 }
-
 function openChat(){
   const c=curSentence();
   M.classList.add("on");
@@ -13928,7 +13915,7 @@ function openChat(){
     if(ctrl)ctrl.abort();
     sentence=c.en;hist=[];B.innerHTML="";busy=false;SEND.disabled=false;
     g("aiSen").textContent=sentence;
-    if(needKey()){KP.classList.add("on")}else{KP.classList.remove("on");ask(DEFAULT_Q)}
+    KP.classList.remove("on");ask(DEFAULT_Q)
   }else{scrollDown()}
 }
 function closeChat(){M.classList.remove("on");IN.blur()}
