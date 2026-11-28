@@ -549,6 +549,7 @@ body.b11m #xLs{display:block}
 #aiM .aiK.on{display:block}
 #aiM .aiK p{margin:0 0 8px;font-size:13px;color:#cbd6ee;line-height:1.8}
 #aiM .aiK input{width:100%;height:42px;border:2px solid #2fa8ee;border-radius:12px;background:#050c1e;color:#fff;padding:0 12px;font-size:15px;direction:ltr;outline:none}
+#aiM .aiK input+input{margin-top:8px}
 #aiM .aiKb{display:flex;gap:8px;margin-top:8px}
 #aiM .aiKb button{flex:1;height:40px;border:2px solid #2fa8ee;border-radius:12px;background:#0b4b80;color:#fff;font:inherit;font-size:14px;padding:0}
 #aiM .aiKb button.d{background:#06163a}
@@ -646,7 +647,7 @@ body.b11m #xLs{display:block}
 <div id="plM"><div id="plS"><div class="prC" id="plC"></div></div></div><div id="plT"><div id="plTS"><div class="prC plW" id="plTC"></div></div></div><div class="pdg" id="plO"></div><div class="pdg" id="plN"></div>
 <div id="bn"><button id="bnExam">امتحان</button><button id="bnHome" class="cur">خانه</button></div>
 <div id="aiM"><div class="aiH"><span class="aiT">AI</span><span class="aiS" id="aiSen"></span><button class="aiI" id="aiGear" type="button" aria-label="settings">⚙</button><button class="aiI" id="aiX" type="button" aria-label="close">✕</button></div>
-<div class="aiK" id="aiK"><p>اتصال رایگان از طریق Kilo Gateway فعال است و برای مدل‌های رایگان به API Key نیاز نداری. سقف اعلام‌شده: ۲۰۰ درخواست در ساعت برای هر IP. برای حفظ حریم خصوصی، اطلاعات شخصی یا محرمانه نفرست.</p><input id="aiKey" type="password" style="display:none" autocomplete="off"><div class="aiKb" style="display:none"><button id="aiKs" type="button">ذخیره</button><button class="d" id="aiKd" type="button">حذف کلید</button></div></div>
+<div class="aiK" id="aiK"><p>برای فعال‌سازی هوش مصنوعی، آدرس سرور واسط و رمز برنامه را وارد کن. فقط روی همین دستگاه ذخیره می‌شود. (چند آدرس را با فاصله یا کاما جدا کن؛ اگر اولی کار نکرد بعدی امتحان می‌شود.)</p><input id="aiRelay" type="text" placeholder="https://xxxx.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="aiTok" type="password" placeholder="رمز برنامه" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="aiKb"><button id="aiKs" type="button">ذخیره</button><button class="d" id="aiKd" type="button">حذف</button></div></div>
 <div id="aiB"></div>
 <div class="aiF"><textarea id="aiIn" rows="1" dir="auto" placeholder="درباره این جمله بپرس…"></textarea><button id="aiSend" type="button" aria-label="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>
 <p class="note" id="vnote"></p>
@@ -13792,8 +13793,7 @@ $("xPlan").onclick=()=>{plBuild();$("plM").classList.add("on");$("plS").scrollTo
 /* ===== [AI-ADDON] ===== */
 (function(){
 "use strict";
-/* ---- Settings: if you have your own server (proxy), put its address in "proxy" and no key is needed on the phone ---- */
-const CFG={url:"https://ai-gateway.kilo.ai/api/v1/chat/completions",proxy:"",model:"kilo-auto/free",maxTokens:3500};
+const CFG={maxTokens:4000,connectTimeout:25000,stallTimeout:40000};
 const g=id=>document.getElementById(id);
 
 /* ---------- 1) push the whole exam page down so the last row touches the bottom edge ---------- */
@@ -13813,14 +13813,16 @@ window.addEventListener("orientationchange",()=>setTimeout(shift,300));
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(shift);
 setTimeout(shift,0);
 
-/* ---------- 2) AI chat ---------- */
-const M=g("aiM"),B=g("aiB"),IN=g("aiIn"),SEND=g("aiSend"),KP=g("aiK"),KI=g("aiKey");
+/* ---------- 2) AI chat (talks to your own relay server, see worker.js) ---------- */
+const M=g("aiM"),B=g("aiB"),IN=g("aiIn"),SEND=g("aiSend"),KP=g("aiK"),KR=g("aiRelay"),KT=g("aiTok");
 let sentence="",hist=[],busy=false,ctrl=null;
 const DEFAULT_Q="جمله را کلمه‌به‌کلمه و با انواع معنی کلمات برایم توضیح بده.";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-const getKey=()=>{try{return localStorage.getItem("aiKey")||""}catch(e){return ""}};
-const setKey=v=>{try{v?localStorage.setItem("aiKey",v):localStorage.removeItem("aiKey")}catch(e){}};
-const needKey=()=>false;
+const lsGet=k=>{try{return localStorage.getItem(k)||""}catch(e){return ""}};
+const lsSet=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+const getRelays=()=>lsGet("aiRelay").split(/[\s,]+/).filter(u=>/^https?:\/\//i.test(u));
+const needSetup=()=>!getRelays().length;
 
 function curSentence(){
   const en=(g("xEn").textContent||"").replace(/\s+/g," ").trim();
@@ -13855,83 +13857,120 @@ function scrollDown(){B.scrollTop=B.scrollHeight}
 
 function sysPrompt(){
   const c=curSentence();
-  return "You are a patient, highly accurate English teacher inside a Persian-language English-learning app. "
-  +"The learner is a Persian speaker at beginner level. ALWAYS explain in simple, natural Persian (Farsi); keep English words and examples in English. "
-  +"The exact sentence being studied is:\n\""+sentence+"\""
+  return "You are a friendly, precise English teacher inside a Persian-language English-learning app. "
+  +"The learner is a Persian speaker. ALWAYS answer in simple, natural Persian (Farsi); keep English words, phrases and examples in English. "
+  +"The sentence the learner is currently studying is:\n\""+sentence+"\""
   +(c.fa&&c.en===sentence?"\n(Persian translation shown in the app: \""+c.fa+"\")":"")
-  +"\n\nFor the FIRST request to explain the sentence word by word, follow this complete order: "
-  +"1) Write the full English sentence, then give its natural and accurate Persian translation. "
-  +"2) Explain EVERY word in the exact order it appears. Do not skip articles, pronouns, auxiliary verbs, prepositions, conjunctions, particles, or repeated words. "
-  +"For EACH word include: the word; its pronunciation only if useful or potentially confusing; its part of speech and grammatical role in this sentence; its common Persian meanings (give multiple distinct meanings when the word genuinely has them); and clearly identify the specific meaning intended in THIS sentence. "
-  +"If a word is an inflected form, also give its base form and explain the change when useful. If words form a phrasal verb, idiom, or fixed expression, explain the expression together without losing the individual word explanations. "
-  +"3) Explain the sentence structure and tense in beginner-friendly Persian, including why this tense/form is used here. "
-  +"4) Give one or two short, useful English examples with Persian translations. "
-  +"Do not invent meanings that do not apply to the word. Distinguish common meanings from rare meanings, and explain context when a word has several meanings. "
-  +"For follow-up questions, answer directly and clearly about THIS sentence: meaning, grammar, word choice, pronunciation, usage, alternative translations, or anything the learner asks. Keep the sentence context throughout the conversation. "
-  +"Formatting: plain text with short paragraphs, '-' for bullet points, and **bold** for emphasis. Do NOT use tables or # headings. Be accurate; if uncertain, say so.";
+  +"\n\nWhen asked to explain the sentence word by word, do this: "
+  +"1) first give the natural Persian translation of the whole sentence; "
+  +"2) then go through EVERY word in order. For each word write: the word in bold, its part of speech, then its common meanings in Persian (several different meanings if the word has them), and mark which meaning is used in THIS sentence; "
+  +"3) finish with a short note on the grammar/tense of the sentence and one or two similar example sentences with Persian translation. "
+  +"For follow-up questions, answer clearly and completely about this sentence (meaning, grammar, usage, pronunciation, alternatives, etc.), as a patient tutor would. "
+  +"Formatting: plain text only; use short lines, '-' for bullet points and **bold** for emphasis. Do NOT use tables or headings with #. Be accurate; if something is uncertain, say so.";
 }
 
 function errMsg(e){
   const s=String(e&&e.message||e);
-  if(/401|403|unauthorized|forbidden/i.test(s))return "درخواست از طرف سرویس رد شد؛ ممکن است دسترسی ناشناس یا مدل رایگان موقتاً محدود شده باشد.";
-  if(/429|rate|quota|RESOURCE_EXHAUSTED/i.test(s))return "سهمیه یا محدودیت درخواست‌ها فعلاً تمام شده است. کمی بعد دوباره امتحان کن.";
-  if(/503|502|provider|unavailable/i.test(s))return "مدل رایگان فعلاً در دسترس نیست. کمی بعد دوباره امتحان کن.";
-  if(/Failed to fetch|NetworkError|network|Load failed/i.test(s))return "اتصال اینترنت برقرار نیست یا سرور در دسترس نیست.";
+  if(/^401/.test(s))return "رمز برنامه اشتباه است. با ⚙ آن را درست کن.";
+  if(/timeout|stall/i.test(s))return "اینترنت ضعیف است و پاسخی نیامد. دوباره امتحان کن.";
+  if(/^429|quota|RESOURCE_EXHAUSTED|Neurons|limit/i.test(s))return "سهمیهٔ رایگان امروز تمام شد. کمی بعد یا فردا دوباره امتحان کن.";
+  if(/^5\d\d|^4\d\d/.test(s))return "سرویس هوش مصنوعی الان پاسخ نداد. کمی بعد دوباره امتحان کن.";
+  if(/Failed to fetch|NetworkError|network|Load failed/i.test(s))return "به سرور وصل نشد. اینترنت یا آدرس سرور را چک کن.";
   return "خطا: "+s.slice(0,200);
+}
+
+/* one attempt against one relay URL; resolves {r} on success or {err,fatal} */
+async function tryOnce(url,body,tok,my){
+  const c2=new AbortController(),on=()=>c2.abort();
+  my.signal.addEventListener("abort",on);
+  const tm=setTimeout(()=>c2.abort(),CFG.connectTimeout);
+  try{
+    const headers={"content-type":"application/json"};if(tok)headers["x-app-token"]=tok;
+    const x=await fetch(url,{method:"POST",headers,body,signal:c2.signal});
+    clearTimeout(tm);
+    if(x.ok)return {r:x,c2};
+    let t="";try{t=await x.text()}catch(e){}
+    return {err:x.status+" "+t,fatal:x.status===401};
+  }catch(e){
+    clearTimeout(tm);
+    if(my.signal.aborted){const er=new Error("abort");er.name="AbortError";throw er}
+    return {err:c2.signal.aborted?"timeout":String(e&&e.message||e)};
+  }finally{my.signal.removeEventListener("abort",on)}
 }
 
 async function ask(q){
   if(busy)return;
+  if(needSetup()){KP.classList.add("on");KR.focus();return}
   hist.push({role:"user",content:q});
   addMsg("aiu",inl(q));
   const bub=addMsg("aia",'<span class="ld">در حال نوشتن…</span>');
   busy=true;SEND.disabled=true;
-  ctrl=new AbortController();
+  const my=ctrl=new AbortController();
+  let acc="";
+  const paint=()=>{bub.innerHTML=render(acc);scrollDown()};
   try{
-    const messages=[{role:"system",content:sysPrompt()},...hist.map(m=>({
-      role:m.role==="assistant"?"assistant":"user",
-      content:m.content
-    }))];
-    const r=await fetch(CFG.url,{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      signal:ctrl.signal,
-      body:JSON.stringify({
-        model:CFG.model,
-        messages,
-        max_tokens:CFG.maxTokens,
-        temperature:0.35,
-        stream:false
-      })
-    });
-    const data=await r.json().catch(()=>({}));
-    if(!r.ok){
-      const msg=data&&data.error&&data.error.message?data.error.message:(r.status+"");
-      throw new Error(r.status+" "+msg);
+    const contents=hist.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));
+    const body=JSON.stringify({systemInstruction:{parts:[{text:sysPrompt()}]},contents,generationConfig:{maxOutputTokens:CFG.maxTokens,temperature:0.4}});
+    const tok=lsGet("aiTok");
+    let got=null,lastErr="";
+    outer:for(const url of getRelays()){
+      for(let a=0;a<2;a++){
+        const res=await tryOnce(url,body,tok,my);
+        if(res.r){got=res;break outer}
+        lastErr=res.err;
+        if(res.fatal)throw new Error(lastErr);
+        if(a===0){bub.innerHTML='<span class="ld">اتصال ضعیف است… تلاش دوباره</span>';await sleep(1200)}
+      }
     }
-    const acc=(data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content||"").trim();
-    if(!acc)throw new Error("پاسخی دریافت نشد. ممکن است مدل فعلاً در دسترس نباشد.");
-    bub.innerHTML=render(acc);
+    if(!got)throw new Error(lastErr||"timeout");
+    const r=got.r;
+    const onLine=line=>{
+      if(line.indexOf("data:")!==0)return;
+      const d=line.slice(5).trim();if(!d||d==="[DONE]")return;
+      let j;try{j=JSON.parse(d)}catch(e){return}
+      if(j.error)throw new Error((j.error.message||j.error)+"");
+      const c=j.candidates&&j.candidates[0];
+      if(c&&c.content&&c.content.parts){
+        const t=c.content.parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join("");
+        if(t){acc+=t;paint()}
+      }
+    };
+    if(r.body&&r.body.getReader){
+      const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+      let st=setTimeout(()=>got.c2.abort(),CFG.stallTimeout);
+      try{
+        for(;;){
+          const {done,value}=await rd.read();if(done)break;
+          clearTimeout(st);st=setTimeout(()=>got.c2.abort(),CFG.stallTimeout);
+          buf+=dec.decode(value,{stream:true});
+          let i;while((i=buf.indexOf("\n"))>=0){onLine(buf.slice(0,i).replace(/\r$/,""));buf=buf.slice(i+1)}
+        }
+      }finally{clearTimeout(st)}
+      if(buf)onLine(buf);
+    }else{(await r.text()).split("\n").forEach(l=>onLine(l.replace(/\r$/,"")));}
+    if(!acc.trim())throw new Error("پاسخی دریافت نشد.");
     hist.push({role:"assistant",content:acc});
-    scrollDown();
   }catch(e){
-    if(e&&e.name==="AbortError"){bub.remove();hist.pop()}
+    if(my.signal.aborted){bub.remove()}
     else{
       hist.pop();
-      bub.className="aim aia er";bub.innerHTML=esc(errMsg(e));
+      const stalled=e&&e.name==="AbortError";
+      bub.className="aim aia er";bub.innerHTML=esc(errMsg(stalled?"stall":e));
+      if(/^401/.test(String(e&&e.message)))KP.classList.add("on");
     }
-  }finally{busy=false;SEND.disabled=false;ctrl=null}
+  }finally{if(ctrl===my){busy=false;SEND.disabled=false;ctrl=null}}
 }
+
 function openChat(){
   const c=curSentence();
   M.classList.add("on");
   fitVV();
   if(!c.en){g("aiSen").textContent="";return}
   if(c.en!==sentence){
-    if(ctrl)ctrl.abort();
+    if(ctrl){ctrl.abort();ctrl=null}
     sentence=c.en;hist=[];B.innerHTML="";busy=false;SEND.disabled=false;
     g("aiSen").textContent=sentence;
-    if(needKey()){KP.classList.add("on")}else{KP.classList.remove("on");ask(DEFAULT_Q)}
+    if(needSetup()){KP.classList.add("on")}else{KP.classList.remove("on");ask(DEFAULT_Q)}
   }else{scrollDown()}
 }
 function closeChat(){M.classList.remove("on");IN.blur()}
@@ -13942,13 +13981,16 @@ function send(){
 }
 g("xAI").onclick=openChat;
 g("aiX").onclick=closeChat;
-g("aiGear").onclick=()=>{KP.classList.toggle("on");if(KP.classList.contains("on")){KI.value="";KI.placeholder="مدل رایگان Kilo Gateway"}};
+g("aiGear").onclick=()=>{
+  KP.classList.toggle("on");
+  if(KP.classList.contains("on")){KR.value=lsGet("aiRelay");KT.value=lsGet("aiTok")}
+};
 g("aiKs").onclick=()=>{
-  const v=KI.value.trim();if(!v)return;
-  setKey(v);KI.value="";KP.classList.remove("on");
+  const v=KR.value.trim();if(!v)return;
+  lsSet("aiRelay",v);lsSet("aiTok",KT.value.trim());KP.classList.remove("on");
   if(sentence&&!hist.length&&!busy)ask(DEFAULT_Q);
 };
-g("aiKd").onclick=()=>{setKey("");KI.value="";KI.placeholder="مدل رایگان Kilo Gateway"};
+g("aiKd").onclick=()=>{lsSet("aiRelay","");lsSet("aiTok","");KR.value="";KT.value=""};
 SEND.onclick=send;
 IN.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
 IN.addEventListener("input",()=>{IN.style.height="44px";IN.style.height=Math.min(120,IN.scrollHeight+4)+"px"});
